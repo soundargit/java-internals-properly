@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>io.github.soundargit</groupId>
+    <artifactId>java-internals-properly</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Java Internals, Properly</name>
+    <description>Runnable experiments and tests for the "Java Internals, Properly" series on Medium.</description>
+    <url>https://github.com/soundargit/java-internals-properly</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+        </license>
+    </licenses>
+
+    <modules>
+        <module>part-01-virtual-threads</module>
+        <module>part-02-hashmap-internals</module>
+        <module>part-03-concurrenthashmap</module>
+        <module>part-04-volatile-happens-before</module>
+        <module>part-05-deadlock-livelock-starvation</module>
+        <module>part-06-unbounded-queue-trap</module>
+        <module>part-07-choosing-a-gc</module>
+        <module>part-08-oomkilled-healthy-heap</module>
+        <module>part-09-memory-leak-hunt</module>
+        <module>part-10-high-cpu</module>
+        <module>part-11-records-sealed-patterns</module>
+        <module>part-12-shared-pool-trap</module>
+        <module>part-13-arraylist-vs-linkedlist</module>
+        <module>part-14-kubernetes-dumps</module>
+        <module>part-15-threadlocal-scoped-values</module>
+        <module>part-16-equality-traps</module>
+        <module>part-17-atomiclong-vs-longadder</module>
+        <module>part-18-noclassdeffounderror</module>
+        <module>part-19-jfr-beyond-hot-methods</module>
+        <module>part-20-memory-model</module>
+        <module>part-21-jit</module>
+    </modules>
+
+    <properties>
+        <!-- Every module compiles for Java 21. Parts 11 and 15 add Java 25 code through a profile. -->
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <junit.version>6.1.3</junit.version>
+        <jmh.version>1.37</jmh.version>
+        <jcstress.version>0.16</jcstress.version>
+
+        <compiler-plugin.version>3.14.0</compiler-plugin.version>
+        <surefire-plugin.version>3.5.5</surefire-plugin.version>
+        <shade-plugin.version>3.6.1</shade-plugin.version>
+        <build-helper-plugin.version>3.6.0</build-helper-plugin.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.openjdk.jmh</groupId>
+                <artifactId>jmh-core</artifactId>
+                <version>${jmh.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.openjdk.jcstress</groupId>
+                <artifactId>jcstress-core</artifactId>
+                <version>${jcstress.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${compiler-plugin.version}</version>
+                    <configuration>
+                        <compilerArgs>
+                            <arg>-Xlint:all,-processing,-serial</arg>
+                        </compilerArgs>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${surefire-plugin.version}</version>
+                    <configuration>
+                        <!-- Several tests start many threads; one JVM per module keeps them isolated. -->
+                        <forkCount>1</forkCount>
+                        <reuseForks>false</reuseForks>
+                        <!-- No test may hang a build: fail it after 2 minutes and print a thread dump. -->
+                        <properties>
+                            <configurationParameters>
+                                junit.jupiter.execution.timeout.default = 120 s
+                                junit.jupiter.execution.timeout.threaddump.enabled = true
+                            </configurationParameters>
+                        </properties>
+                        <forkedProcessExitTimeoutInSeconds>60</forkedProcessExitTimeoutInSeconds>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <!--
+                      Modules with JMH benchmarks declare this plugin to build target/benchmarks.jar.
+                      Run it with: java -jar part-NN-.../target/benchmarks.jar
+                    -->
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-shade-plugin</artifactId>
+                    <version>${shade-plugin.version}</version>
+                    <executions>
+                        <execution>
+                            <id>benchmarks-jar</id>
+                            <phase>package</phase>
+                            <goals>
+                                <goal>shade</goal>
+                            </goals>
+                            <configuration>
+                                <finalName>benchmarks</finalName>
+                                <createDependencyReducedPom>false</createDependencyReducedPom>
+                                <transformers>
+                                    <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                        <mainClass>org.openjdk.jmh.Main</mainClass>
+                                    </transformer>
+                                    <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                </transformers>
+                                <filters>
+                                    <filter>
+                                        <artifact>*:*</artifact>
+                                        <excludes>
+                                            <exclude>META-INF/*.SF</exclude>
+                                            <exclude>META-INF/*.DSA</exclude>
+                                            <exclude>META-INF/*.RSA</exclude>
+                                            <exclude>META-INF/MANIFEST.MF</exclude>
+                                        </excludes>
+                                    </filter>
+                                </filters>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>build-helper-maven-plugin</artifactId>
+                    <version>${build-helper-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+</project>

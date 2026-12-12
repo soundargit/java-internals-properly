@@ -1,0 +1,95 @@
+# The parts of the series that need a real container or cluster:
+#   Part 7:  the JVM picks Serial in a container under 1792 MB (MaxRAM can't simulate this)
+#   Part 8:  OOMKilled with a healthy heap: direct buffers outgrow a container memory limit
+#   Part 14: a distroless pod with no jcmd, Route 1 (the app's dump endpoint) and Route 2
+#            (kubectl debug with a JDK) on a kind cluster
+name: containers
+
+on:
+  push:
+    paths:
+      - "part-07-choosing-a-gc/**"
+      - "part-08-oomkilled-healthy-heap/**"
+      - "part-14-kubernetes-dumps/**"
+      - ".github/workflows/containers.yml"
+  schedule:
+    - cron: "23 6 * * 1"   # Mondays 06:23 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gc-choice-in-a-container:
+    name: Part 7 - default GC by container memory
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ["21", "25"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: mvn -B -ntp -pl part-07-choosing-a-gc package -DskipTests
+      - name: 1 GB and 2 GB containers, 2 CPUs
+        run: |
+          small=$(docker run --rm --memory=1g --cpus=2 -v "$PWD/part-07-choosing-a-gc/target/classes:/app" \
+            eclipse-temurin:${{ matrix.jdk }}-jre java -cp /app properly.part07.WhichGc)
+          large=$(docker run --rm --memory=2g --cpus=2 -v "$PWD/part-07-choosing-a-gc/target/classes:/app" \
+            eclipse-temurin:${{ matrix.jdk }}-jre java -cp /app properly.part07.WhichGc)
+          echo "1 GB: $small"
+          echo "2 GB: $large"
+          { echo "### Part 7 on JDK ${{ matrix.jdk }}"; echo '```'; echo "1 GB: $small"; echo "2 GB: $large"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "$small" | grep -q 'collector=Serial'
+          echo "$large" | grep -q 'collector=G1'
+
+  oomkilled:
+    name: Part 8 - OOMKilled with a healthy heap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: mvn -B -ntp -pl part-08-oomkilled-healthy-heap package -DskipTests
+      - name: Run the demo
+        run: bash part-08-oomkilled-healthy-heap/docker/oomkill-demo.sh | tee oom.txt
+      - name: Check what the article says happens
+        run: |
+          { echo "### Part 8"; echo '```'; cat oom.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -q 'exit code: 137' oom.txt
+          grep -q 'OOMKilled: true' oom.txt
+          grep -q 'OutOfMemoryError in the logs: 0' oom.txt
+          grep -q 'Cannot reserve .* bytes of direct buffer memory' oom.txt
+
+  kubernetes-dumps:
+    name: Part 14 - dumps from a distroless pod (kind)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: mvn -B -ntp -pl part-14-kubernetes-dumps package -DskipTests
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: part14
+      - name: Run the demo
+        run: bash part-14-kubernetes-dumps/k8s/kind-demo.sh | tee k8s.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Part 14"; echo '```'; cat k8s.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          kubectl describe pod orders || true

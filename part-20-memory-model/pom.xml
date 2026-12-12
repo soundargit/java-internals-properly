@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.github.soundargit</groupId>
+        <artifactId>java-internals-properly</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>part-20-memory-model</artifactId>
+    <name>Part 20: the Java Memory Model beyond volatile</name>
+
+    <profiles>
+        <!--
+          Opt-in jcstress build: mvn -pl part-20-memory-model -Pjcstress package -DskipTests
+          then: java -jar part-20-memory-model/target/jcstress.jar -t DekkerStress
+
+          jcstress 0.16 (February 2023) is the latest release on Maven Central, and users have
+          reported problems with recent JDKs, so CI runs this on JDK 21 only and doesn't fail
+          the build if it breaks.
+        -->
+        <profile>
+            <id>jcstress</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.openjdk.jcstress</groupId>
+                    <artifactId>jcstress-core</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>add-jcstress-sources</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>add-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/jcstress/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <annotationProcessorPaths>
+                                <path>
+                                    <groupId>org.openjdk.jcstress</groupId>
+                                    <artifactId>jcstress-core</artifactId>
+                                    <version>${jcstress.version}</version>
+                                </path>
+                            </annotationProcessorPaths>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-shade-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <!-- Switch off the inherited JMH jar; build jcstress.jar instead. -->
+                                <id>benchmarks-jar</id>
+                                <phase>none</phase>
+                            </execution>
+                            <execution>
+                                <id>jcstress-jar</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>shade</goal>
+                                </goals>
+                                <configuration>
+                                    <finalName>jcstress</finalName>
+                                    <createDependencyReducedPom>false</createDependencyReducedPom>
+                                    <transformers>
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                            <mainClass>org.openjdk.jcstress.Main</mainClass>
+                                        </transformer>
+                                    </transformers>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

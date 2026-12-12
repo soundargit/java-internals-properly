@@ -1,0 +1,48 @@
+# Builds every module and runs its tests on Java 21 and 25, on every push and pull request,
+# and once a week so a JDK update that changes behaviour shows up even when nothing changed here.
+# The newest JDK (26) runs too, but can't fail the build: it's an early warning, not a gate.
+name: build
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["21", "25"]
+        experimental: [false]
+        include:
+          - java: "26"
+            experimental: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Build and test
+        run: mvn -B -ntp verify
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: surefire-reports-java-${{ matrix.java }}
+          path: "**/target/surefire-reports/"

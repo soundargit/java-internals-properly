@@ -1,0 +1,80 @@
+# Part 20's claim, tested on real hardware: plain and release/acquire Dekker tests can read
+# both zeros on x86 and on ARM, volatile never can. Runs the teaching harness on an x86 and an
+# arm64 runner and writes the counts to the run summary. Nothing here fails on a count:
+# a race is allowed to appear, not required to.
+#
+# arm64 runners are free only for public repositories.
+name: litmus
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"   # Mondays 05:41 UTC
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per mode"
+        default: "2000000"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dekker:
+    name: Dekker on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build Part 20
+        run: mvn -B -ntp -pl part-20-memory-model package -DskipTests
+      - name: Run Dekker's test
+        env:
+          RUNS: ${{ github.event.inputs.runs || '2000000' }}
+        run: |
+          java -cp part-20-memory-model/target/classes properly.part20.Dekker "$RUNS" | tee dekker.txt
+          {
+            echo "### Dekker's test on ${{ matrix.os }}"
+            echo '```'
+            cat dekker.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  jcstress:
+    # jcstress 0.16 is the latest Maven Central release (2023). Users report problems on
+    # recent JDKs, so this job runs on JDK 21 and is allowed to fail.
+    name: jcstress on ${{ matrix.os }} (experimental)
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build the jcstress jar
+        run: mvn -B -ntp -pl part-20-memory-model -Pjcstress package -DskipTests
+      - name: Run the Dekker litmus tests
+        run: java -jar part-20-memory-model/target/jcstress.jar -t DekkerStress -m quick
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: jcstress-report-${{ matrix.os }}
+          path: results/
